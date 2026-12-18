@@ -22,6 +22,26 @@ raw carry cannot make, each proved in `notes.md`:
    26.3's `count` (`minecraft:uniform` 1..3). At the pin the game reads spawn
    overrides from every namespace, but `parse_entries` ignores `minCount`/
    `maxCount`, so the raw carry would spawn one guardian at a time.
+4. `patches/data/minecraft/tags/worldgen/biome/required_ocean_monument_surrounding.json` —
+   the mod's `DisableVanillaMonumentsMixin` (config default `disableVanillaMonuments
+   = true`) carried as a tag override: `replace: true` with no values. The game's
+   Monument start branch requires every quart cell around the start to be in
+   that tag (`horizon-world/src/worldgen/structure/start.rs:440-441,1510`), so an
+   empty tag makes no vanilla monument start and `/locate` cannot find one.
+   Vanilla tags are the one vanilla-namespace surface a content mod may ship
+   ("... or to vanilla and convention (c) tags" from the package check).
+   A `worldgen/structure_set` override is NOT the route even though the pin's
+   generator would read it (`overrides.rs`): the package check refuses any
+   non-tag vanilla data file, measured on the hosted run 50305173984:
+   `error: data/minecraft/worldgen/structure_set/ocean_monuments.json: a mod adds
+   files in its own namespaces ... or to vanilla's atlases`. The has_structure
+   biome tag is also the wrong tag: the Monument branch never reads it.
+
+The licence texts also travel **inside** the package
+(`data/betteroceanmonuments/licence/{copying,notice}.txt`, the betterstrongholds
+pattern): the hosted pipeline's package artifact is the delivered archive, and a
+root-level notice injected after the build would make the delivered bytes differ
+from the artifact the workflow built, checked and uploaded.
 
 The jar's `data/yungsapi/tags/worldgen/structure/remove_magma_feature_in.json`
 is **not** shipped: `yungsapi` is YUNG's API's namespace (a library that maps to
@@ -50,7 +70,7 @@ MANIFEST = """\
 # (LGPL-3.0-only). Worldgen only: no code.
 id = "betteroceanmonuments"
 name = "YUNG's Better Ocean Monuments"
-version = "0.2.1"
+version = "0.2.2"
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
@@ -94,6 +114,11 @@ def apply() -> None:
         shutil.copyfile(path, target)
         patched += 1
     print(f"data patches written: {patched}")
+    licence_dir = CONTENT / "data" / NS / "licence"
+    licence_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(PORT / "LICENSE", licence_dir / "copying.txt")
+    shutil.copyfile(PORT / "LICENSE-NOTICE.md", licence_dir / "notice.txt")
+    print("licence texts written inside the package: data/%s/licence/{copying,notice}.txt" % NS)
     outside = PATCHES / "outside" / "yungsapi" / "tags" / "worldgen" / "structure"
     outside.mkdir(parents=True, exist_ok=True)
     source = CARRY / "data" / "yungsapi" / "tags" / "worldgen" / "structure" / "remove_magma_feature_in.json"
@@ -134,10 +159,38 @@ def problems() -> list[str]:
     if count != {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}:
         out.append(f"the guardian count is not the jar's 1..3 uniform: {count!r}")
     if (CONTENT / "data" / "minecraft" / "tags" / "worldgen" / "biome" / "has_structure" / "monument.json").exists():
-        # Measured: an empty has_structure tag does not stop vanilla monuments
-        # at this pin (notes.md, "gaps"), so the port must not ship a file that
-        # claims to.
-        out.append("the vanilla-monument tag patch is back; it does not work at this pin")
+        # The pin's Monument start branch never reads the structure's biome
+        # set (start.rs:1510-1531), so a has_structure tag proves nothing.
+        out.append("a has_structure/monument tag patch is back; it does not work at this pin")
+    if (CONTENT / "data" / "minecraft" / "worldgen").exists():
+        # Measured on hosted run 50305173984: the package check refuses non-tag
+        # vanilla data files ("a mod adds files in its own namespaces ... or to
+        # vanilla's atlases"), even though the pin's generator would read a
+        # structure_set override (overrides.rs).
+        out.append("a non-tag vanilla worldgen override is shipped; the package check refuses it")
+    surrounding = (
+        CONTENT / "data" / "minecraft" / "tags" / "worldgen" / "biome"
+        / "required_ocean_monument_surrounding.json"
+    )
+    if not surrounding.is_file():
+        out.append(
+            "the required_ocean_monument_surrounding tag override is missing: "
+            "vanilla monuments are not suppressed"
+        )
+    else:
+        doc = json.loads(surrounding.read_text())
+        if doc.get("replace") is not True or doc.get("values") != []:
+            out.append(
+                "the required_ocean_monument_surrounding override does not empty the tag: "
+                f"{doc!r}"
+            )
+    licence_dir = CONTENT / "data" / NS / "licence"
+    for name, source in (("copying.txt", PORT / "LICENSE"), ("notice.txt", PORT / "LICENSE-NOTICE.md")):
+        inside = licence_dir / name
+        if not inside.is_file():
+            out.append(f"data/{NS}/licence/{name} is missing: the package would carry no licence text")
+        elif not filecmp.cmp(source, inside, shallow=False):
+            out.append(f"data/{NS}/licence/{name} differs from the port's {source.name}")
     ctag = CONTENT / "data" / "c" / "tags" / "worldgen" / "biome" / "deep_ocean.json"
     if not ctag.is_file():
         out.append("the c:deep_ocean tag patch is missing")
