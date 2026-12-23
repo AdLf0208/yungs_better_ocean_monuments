@@ -431,12 +431,57 @@ class Verifier:
         for value in self.content_json("data/c/tags/worldgen/biome/deep_ocean.json")["values"]:
             if value not in self.biomes:
                 self.fail(f"c:deep_ocean names a biome 26.3 does not have: {value}")
-        if (
-            self.content / "data/minecraft/tags/worldgen/biome/has_structure/monument.json"
-        ).exists():
-            self.fail("an empty vanilla-monument tag is shipped; measured as a no-op at this pin")
+
+    def vanilla_monument(self) -> None:
+        """The mod's default: vanilla ocean monuments are disabled.
+
+        The package check admits only tags in the vanilla namespace, so the
+        route is `#minecraft:required_ocean_monument_surrounding`: the pin's
+        Monument start branch requires every quart cell in a 29-block radius
+        to be in that tag (start.rs:440-441 reads it, start.rs:1510-1531
+        tests it), so an empty tag makes no vanilla monument start and
+        `/locate` cannot find one. Two other routes were measured and are
+        guarded here: a `has_structure` biome tag is never read by the branch,
+        and a `worldgen/structure_set` override is refused by the package
+        check (hosted run 50305173984: "a mod adds files in its own
+        namespaces ... or to vanilla's atlases").
+        """
+        for tag in ("monument", "ocean_monument"):
+            rel = f"data/minecraft/tags/worldgen/biome/has_structure/{tag}.json"
+            if (self.content / rel).exists():
+                self.fail(
+                    f"{rel} is shipped; the pin's Monument start branch ignores the "
+                    "structure's biome set (start.rs:1510-1531), so it proves nothing"
+                )
+        if (self.content / "data/minecraft/worldgen").exists():
+            self.fail(
+                "a non-tag vanilla worldgen override is shipped; the package check "
+                "refuses it (measured on hosted run 50305173984)"
+            )
+        vanilla_tag = (
+            self.res / "data/minecraft/tags/worldgen/biome/required_ocean_monument_surrounding.json"
+        )
+        values = json.loads(vanilla_tag.read_text()).get("values") or []
+        if not values:
+            self.fail(
+                "the prepared 26.3 required_ocean_monument_surrounding tag is already "
+                "empty; the suppression assertion would be vacuous"
+            )
+            return
+        rel = "data/minecraft/tags/worldgen/biome/required_ocean_monument_surrounding.json"
+        if not (self.content / rel).is_file():
+            self.fail(f"{rel} is missing: the vanilla monument is not suppressed (the mod's default)")
+            return
+        doc = json.loads((self.content / rel).read_text())
+        if doc.get("replace") is not True:
+            self.fail(f"the surrounding-tag override does not replace the tag: {doc!r}")
+        elif doc.get("values") != []:
+            self.fail(f"the surrounding-tag override still lists values: {doc.get('values')!r}")
         else:
-            self.ok("no vanilla tag is shipped that the pin cannot honour (the disable is a gap)")
+            self.ok(
+                "vanilla monument: required_ocean_monument_surrounding is emptied "
+                "(the mod's disableVanillaMonuments default)"
+            )
 
     def leftovers(self) -> None:
         if (self.content / "data/yungsapi").exists():
@@ -460,6 +505,7 @@ class Verifier:
         self.templates()
         self.loot()
         self.biome_tags()
+        self.vanilla_monument()
         self.leftovers()
         if self.failures:
             print(f"FAIL: {len(self.failures)} checks failed")

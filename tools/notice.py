@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Put the licence notices inside a content `.hmod`, so a downloaded copy carries them.
 
+Historical for betteroceanmonuments: 0.2.0/0.2.1 were delivered with root
+notices injected by this tool. Since 0.2.2 the licence texts are written into
+the content tree instead (`data/betteroceanmonuments/licence/`, by
+tools/apply_patches.py), because the hosted pipeline's package artifact is the
+delivered archive and a post-build injection would make the delivered bytes
+differ from the artifact the workflow built, checked and uploaded.
+
 A `.hmod` is the deliverable of a content port; the repository's `LICENSE` (and
 `LICENSE-NOTICE.md`/`COPYING`) does not travel with it by itself. The content
 loader reads only `horizon-mod.toml`, `assets/` and `data/`

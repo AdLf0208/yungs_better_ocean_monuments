@@ -41,8 +41,8 @@
 # cannot see it. This harness stays scoped to the placement families.
 set -euo pipefail
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/betteroceanmonuments
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 SHARED=${SHARED:-$CLONE/ports/_shared/bin/horizon-11cd443}
 CTL=${CTL:-$SHARED/horizon-ctl}
 GAME=${GAME:-$SHARED/horizon-client}
@@ -202,14 +202,39 @@ echo "locate $MONUMENT -> $FOUND"
 UNKNOWN=$(locate_at betteroceanmonuments:not_a_structure)
 echo "locate betteroceanmonuments:not_a_structure -> $UNKNOWN"
 case "$UNKNOWN" in
-    "Could not find"*) ;;
+    # 1d63e0a: "Could not find a structure of type ... nearby";
+    # 7ec3f5b: "There is no structure with type ...".
+    "Could not find"*|"There is no structure with type"*) ;;
     *) fail "an unknown structure id was located: $UNKNOWN" ;;
 esac
+
+# The mod's default (disableVanillaMonuments = true): the port empties
+# #minecraft:required_ocean_monument_surrounding, the tag the Monument start
+# branch requires every quart cell around a start to be in, so no vanilla
+# monument starts and /locate cannot reach minecraft:monument. Without the
+# content mod the monument is found, which is what makes "Could not find" a
+# real suppression rather than a world with no monument near spawn.
+say "worldgen: the content mod suppresses the vanilla ocean monument (the mod's default)"
+VANILLA=$(locate_at minecraft:monument)
+echo "locate minecraft:monument -> $VANILLA"
+if [ "$CONTROL" = 1 ]; then
+    case "$VANILLA" in
+        "The nearest minecraft:monument is at ["*)
+            echo "without the content mod the vanilla monument is found (the differential)" ;;
+        *) fail "the control run cannot find a vanilla monument, so the suppression assertion would be vacuous: $VANILLA" ;;
+    esac
+else
+    case "$VANILLA" in
+        "Could not find"*)
+            echo "with the content mod the vanilla monument is not found" ;;
+        *) fail "the vanilla monument is still found with the content mod: $VANILLA" ;;
+    esac
+fi
 
 if [ "$CONTROL" = 1 ]; then
     # The differential: without the content mod, nothing of ours exists.
     case "$FOUND" in
-        "Could not find"*) echo "without the content mod the monument cannot be located" ;;
+        "Could not find"*|"There is no structure with type"*) echo "without the content mod the monument cannot be located" ;;
         *) fail "control: the monument was located without the content mod: $FOUND" ;;
     esac
     ctl command "forceload add $((PX - 16)) $((PZ - 16)) $((PX + 48)) $((PZ + 48))" >/dev/null
@@ -335,6 +360,18 @@ read_back 'waterlogged=true' "waterlogged block"
 read_back 'minecraft:prismarine' "prismarine block"
 read_back '^minecraft:water(\[|$)' "water block"
 
+# Vision evidence: the frame the assertions describe, in this same run, when a
+# screenshot directory is provided (the hosted workflow exports SHOT_DIR).
+if [ -n "${SHOT_DIR:-}" ]; then
+    mkdir -p "$SHOT_DIR"
+    SHOT="$SHOT_DIR/bom-monument-selftest-$SELFTEST.png"
+    if ctl screenshot "$SHOT" >/dev/null 2>&1 && [ -s "$SHOT" ]; then
+        echo "screenshot: $SHOT ($(stat -c %s "$SHOT") B)"
+    else
+        echo "screenshot failed at this leg; no visual claim"
+    fi
+fi
+
 # The loot the start template names (`LootTable = betteroceanmonuments:
 # chests/upper_side_chamber`): find the chest it is on and roll it. `ctl
 # find-block` returns nothing at this pin (measured), so the harness scans the
@@ -372,12 +409,44 @@ fi
 echo "the log has no betteroceanmonuments worldgen problem"
 
 if [ "$SELFTEST" = 1 ]; then
-    say "SELFTEST: a deliberately false assertion must fail the run"
+    say "SELFTEST: deliberately false assertions must fail the run"
     echo "the placed monument holds $water water; this run asserts 0"
-    [ "$water" = 0 ] || fail "SELFTEST run: the false assertion (0 water) failed the run, as required"
-    echo "SELFTEST run did not fail: the assertion is vacuous" >&2
-    exit 2
+    if [ "$water" = 0 ]; then
+        echo "SELFTEST run did not fail: the water assertion is vacuous" >&2
+        exit 2
+    fi
+    echo "FAIL: SELFTEST run: the false assertion (0 water) failed the run, as required"
+    echo "the vanilla monument locate is '$VANILLA'; this run asserts it was found"
+    case "$VANILLA" in
+        "The nearest minecraft:monument is at ["*)
+            echo "SELFTEST run did not fail: the vanilla-monument assertion is vacuous" >&2
+            exit 2
+            ;;
+        *)
+            echo "FAIL: SELFTEST run: the false assertion (vanilla monument found) failed the run, as required"
+            ;;
+    esac
+    exit 1
 fi
 
-echo "PASS: betteroceanmonuments:ocean_monument locates from its carried structure set in the deep ocean; an unknown id is refused; /place structure puts its prismarine, sea lanterns, kelp, seagrass, wet sponges and copper in a chunk that held no water, the interior floods ($water water), $waterlogged blocks are waterlogged and its chest rolls $ITEMS stack(s) of the carried loot; the log has no worldgen problem"
+# The differential for the suppression: same seed, same origin, no content mod
+# -> the vanilla monument is back. The default leg only (SELFTEST exits above,
+# and CONTROL has its own branch).
+say "differential: without the content mod the vanilla monument is found again"
+ctl quit >/dev/null 2>&1 || true
+sleep 1
+SOCK=$SCRATCH/ctl-control.sock
+"$CTL" --socket "$SOCK" launch --game "$GAME" --world BomE2E-control --seed "$SEED" \
+    --creative --offscreen --wait --game-dir "$SCRATCH/game-control" --resources "$RES" \
+    > "$SCRATCH/launch-control.json"
+ctl wait-ready 300
+VANILLA_CONTROL=$(locate_at minecraft:monument)
+echo "locate minecraft:monument (no content) -> $VANILLA_CONTROL"
+case "$VANILLA_CONTROL" in
+    "The nearest minecraft:monument is at ["*)
+        echo "without the content mod the vanilla monument is found: the suppression is the package's" ;;
+    *) fail "without the content mod the vanilla monument is not found either: $VANILLA_CONTROL" ;;
+esac
+
+echo "PASS: betteroceanmonuments:ocean_monument locates from its carried structure set in the deep ocean; an unknown id is refused; the vanilla ocean monument is suppressed by the package (and found again without it); /place structure puts its prismarine, sea lanterns, kelp, seagrass, wet sponges and copper in a chunk that held no water, the interior floods ($water water), $waterlogged blocks are waterlogged and its chest rolls $ITEMS stack(s) of the carried loot; the log has no worldgen problem"
 exit 0

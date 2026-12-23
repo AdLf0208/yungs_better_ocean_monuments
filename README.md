@@ -2,7 +2,8 @@
 
 A content (`.hmod`) port of **[YUNG's Better Ocean Monuments
 4.1.2](https://github.com/YUNG-GANG/YUNGs-Better-Ocean-Monuments)** for Minecraft
-Java **26.3** on **Horizon** (`1d63e0a5`).
+Java **26.3** on **Horizon** (originally built at `1d63e0a5`, re-gated at
+`7ec3f5b4`).
 
 The mod is worldgen: one deep-ocean jigsaw structure, 13 template pools, 59
 structure templates, one loot table, and **ten Java structure processors** that
@@ -28,23 +29,33 @@ content mod: `--dev-mod betteroceanmonuments.hmod` or the launcher's Mods page.
   and sponges, and its blue-glass "legs" grow prismarine columns down to the sea
   floor.
 - Its chest rolls `betteroceanmonuments:chests/upper_side_chamber`.
+- Vanilla ocean monuments are disabled, the mod's default: the package empties
+  `minecraft:required_ocean_monument_surrounding`, the biome tag the Monument
+  start branch requires around a start, so no vanilla monument starts and
+  `/locate minecraft:monument` reaches none (proved in game against a run
+  without the package).
 
 ## What it does not do (see `notes.md`)
 
-- **Vanilla ocean monuments are not disabled** (the mod's default). The pin has
-  no `horizon:disables`, and an empty `has_structure/monument` tag is measured as
-  a no-op — evidence: `ports/_shared/evidence/betteroceanmonuments/probe-vanilla-monument-tag.log`.
-- The trident persistence mixin and the `/locate` message mixin are not ported
-  (code behaviour, no content equivalent).
-- The mod's config (`disableVanillaMonuments`) has no consumer in a content mod.
+- The trident persistence mixin, the `/locate` message mixin and the
+  `disableVanillaMonuments` toggle need native code (`blocked(kind-cannot-change)`,
+  `blocked(no-projectile-despawn-hook)`): this id is a content mod and the
+  registry kind cannot change. The toggle's default behaviour is what the tag
+  override carries.
+- The `on_ocean_explorer_maps` tag is carried but not observed in game
+  (`blocked(no-ctl-map-structure-oracle)`), and the `yungsapi`
+  `remove_magma_feature_in` tag is not shipped
+  (`blocked(yungsapi-not-ported)`).
 
 ## Licence
 
 **LGPL-3.0-only**, the same as the original: the jar's `META-INF/neoforge.mods.toml`
 declares `license = "LGPLv3"` and ships the GNU LGPL v3 text, which is this
 port's `LICENSE`. `LICENSE-NOTICE.md` names the upstream, its authors
-(YUNGNICKYOUNG, Tera) and what was carried. The complete corresponding source is
-this directory (`content/`, `patches/`, `tools/`, `notes.md`, `FINDINGS.md`).
+(YUNGNICKYOUNG, Tera) and what was carried. Both texts travel inside the
+package too (`data/betteroceanmonuments/licence/{copying,notice}.txt`). The
+complete corresponding source is this directory (`content/`, `patches/`,
+`tools/`, `notes.md`, `FINDINGS.md`).
 
 The port is **local-only** until the campaign maintainer approves publishing
 (ARCHITECTURE.md §8).
